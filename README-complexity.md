@@ -1,116 +1,116 @@
 # llama.cpp Complexity
 
-Auto-generated on 2026-12-31 08:37:24 UTC
+Auto-generated on 2026-12-31 08:57:34 UTC
 
 ## Current Metrics
 
 | Target | File nodes | C(files) | C(files)/N | Call nodes | C(calls) | C(calls)/N |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| libllama | 269 | 229 | 0.851 | 3558 | 2944 | 0.827 |
-| libggml-base | 39 | 49 | 1.256 | 1044 | 885 | 0.848 |
-| libcommon | 100 | 149 | 1.490 | 1640 | 2239 | 1.365 |
-| tools/server | 39 | 54 | 1.385 | 1093 | 1251 | 1.145 |
+| libllama | 270 | 235 | 0.870 | 3606 | 2980 | 0.826 |
+| libggml-base | 39 | 49 | 1.256 | 935 | 708 | 0.757 |
+| libcommon | 100 | 149 | 1.490 | 1654 | 2256 | 1.364 |
+| tools/server | 39 | 54 | 1.385 | 1109 | 1284 | 1.158 |
 
 ## libllama
 
-- **Commit:** [b580dc1](https://github.com/ggml-org/llama.cpp/commit/b580dc116e822c85138c7dfcfc396ec60645cb23) (opencl: add CPY f32 -> q8_0/q4_0 for the KV cache shift, and 32-bit row index math in kernel_fwht (#35030))
+- **Commit:** [9bee005](https://github.com/ggml-org/llama.cpp/commit/9bee005774b5366bc7c2c1202785b70b9169ec28) (openvino: resolve view inputs in SSM_CONV (#36373))
 - **Scope:** `include/` and `src/`, covering the `llama` library target
-- **Commits measured:** 149
+- **Commits measured:** 150
 - **Call backend:** tree-sitter
 
 ### File Include Complexity Over Commits
 
-![](complexity-file.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call Complexity Over Commits
 
-![](complexity-function.png)
+Plot not available (gnuplot not installed).
 
 ### File Include C(files)/N Over Commits
 
-![](complexity-file-normalized.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call C(calls)/N Over Commits
 
-![](complexity-function-normalized.png)
+Plot not available (gnuplot not installed).
 
 Data: [complexity.csv](complexity.csv)
 
 
 ## libggml-base
 
-- **Commit:** [b580dc1](https://github.com/ggml-org/llama.cpp/commit/b580dc116e822c85138c7dfcfc396ec60645cb23) (opencl: add CPY f32 -> q8_0/q4_0 for the KV cache shift, and 32-bit row index math in kernel_fwht (#35030))
+- **Commit:** [9bee005](https://github.com/ggml-org/llama.cpp/commit/9bee005774b5366bc7c2c1202785b70b9169ec28) (openvino: resolve view inputs in SSM_CONV (#36373))
 - **Scope:** `ggml/include/` and `ggml/src/`, covering the `ggml-base` library target
-- **Commits measured:** 149
+- **Commits measured:** 150
 - **Call backend:** tree-sitter
 
 ### File Include Complexity Over Commits
 
-![](complexity-ggml-base-file.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call Complexity Over Commits
 
-![](complexity-ggml-base-function.png)
+Plot not available (gnuplot not installed).
 
 ### File Include C(files)/N Over Commits
 
-![](complexity-ggml-base-file-normalized.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call C(calls)/N Over Commits
 
-![](complexity-ggml-base-function-normalized.png)
+Plot not available (gnuplot not installed).
 
 Data: [complexity-ggml-base.csv](complexity-ggml-base.csv)
 
 
 ## libcommon
 
-- **Commit:** [b580dc1](https://github.com/ggml-org/llama.cpp/commit/b580dc116e822c85138c7dfcfc396ec60645cb23) (opencl: add CPY f32 -> q8_0/q4_0 for the KV cache shift, and 32-bit row index math in kernel_fwht (#35030))
+- **Commit:** [9bee005](https://github.com/ggml-org/llama.cpp/commit/9bee005774b5366bc7c2c1202785b70b9169ec28) (openvino: resolve view inputs in SSM_CONV (#36373))
 - **Scope:** `common/`, covering the `llama-common` library target
-- **Commits measured:** 149
+- **Commits measured:** 150
 - **Call backend:** tree-sitter
 
 ### File Include Complexity Over Commits
 
-![](complexity-common-file.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call Complexity Over Commits
 
-![](complexity-common-function.png)
+Plot not available (gnuplot not installed).
 
 ### File Include C(files)/N Over Commits
 
-![](complexity-common-file-normalized.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call C(calls)/N Over Commits
 
-![](complexity-common-function-normalized.png)
+Plot not available (gnuplot not installed).
 
 Data: [complexity-common.csv](complexity-common.csv)
 
 
 ## tools/server
 
-- **Commit:** [b580dc1](https://github.com/ggml-org/llama.cpp/commit/b580dc116e822c85138c7dfcfc396ec60645cb23) (opencl: add CPY f32 -> q8_0/q4_0 for the KV cache shift, and 32-bit row index math in kernel_fwht (#35030))
+- **Commit:** [9bee005](https://github.com/ggml-org/llama.cpp/commit/9bee005774b5366bc7c2c1202785b70b9169ec28) (openvino: resolve view inputs in SSM_CONV (#36373))
 - **Scope:** `tools/server/`, covering `server-context`, `llama-server-impl`, and `llama-server`
-- **Commits measured:** 149
+- **Commits measured:** 150
 - **Call backend:** tree-sitter
 
 ### File Include Complexity Over Commits
 
-![](complexity-server-file.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call Complexity Over Commits
 
-![](complexity-server-function.png)
+Plot not available (gnuplot not installed).
 
 ### File Include C(files)/N Over Commits
 
-![](complexity-server-file-normalized.png)
+Plot not available (gnuplot not installed).
 
 ### Direct Call C(calls)/N Over Commits
 
-![](complexity-server-function-normalized.png)
+Plot not available (gnuplot not installed).
 
 Data: [complexity-server.csv](complexity-server.csv)
 
