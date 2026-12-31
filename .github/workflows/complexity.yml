@@ -1,0 +1,37 @@
+name: Complexity
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: [self-hosted, gnuplot]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install analysis dependencies
+        run: python3 -m pip install --disable-pip-version-check tree-sitter==0.27.0 tree-sitter-cpp==0.23.4 tree-sitter-c==0.24.2
+
+      - name: Run complexity
+        run: ./complexity.sh
+        env:
+          JOBS: 4
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add README-complexity.md complexity*.csv complexity*.png
+          git rm --ignore-unmatch README-complexity-*.md complexity.png
+          git commit -m "auto: update target complexity" || exit 0
+          git stash --include-untracked && git pull --rebase origin "$(git branch --show-current)"
+          git push
