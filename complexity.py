@@ -765,10 +765,10 @@ def write_csv(path, rows):
 
 
 def generate_plot(csv_path, plot_paths, target):
-    for plot_path in plot_paths.values():
-        plot_path.unlink(missing_ok=True)
     if not shutil.which("gnuplot"):
         return False
+    for plot_path in plot_paths.values():
+        plot_path.unlink(missing_ok=True)
     generated = True
     for key, title, field, label, ylabel in (
         ("file", "file-include", "file_cyclomatic_complexity", "file includes", "Complexity"),

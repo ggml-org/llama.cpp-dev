@@ -1,6 +1,6 @@
 # llama.cpp Complexity
 
-Auto-generated on 2026-12-31 08:57:34 UTC
+Auto-generated on 2026-12-31 09:05:38 UTC
 
 ## Current Metrics
 
@@ -20,19 +20,19 @@ Auto-generated on 2026-12-31 08:57:34 UTC
 
 ### File Include Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-file.png)
 
 ### Direct Call Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-function.png)
 
 ### File Include C(files)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-file-normalized.png)
 
 ### Direct Call C(calls)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-function-normalized.png)
 
 Data: [complexity.csv](complexity.csv)
 
@@ -46,19 +46,19 @@ Data: [complexity.csv](complexity.csv)
 
 ### File Include Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-ggml-base-file.png)
 
 ### Direct Call Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-ggml-base-function.png)
 
 ### File Include C(files)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-ggml-base-file-normalized.png)
 
 ### Direct Call C(calls)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-ggml-base-function-normalized.png)
 
 Data: [complexity-ggml-base.csv](complexity-ggml-base.csv)
 
@@ -72,19 +72,19 @@ Data: [complexity-ggml-base.csv](complexity-ggml-base.csv)
 
 ### File Include Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-common-file.png)
 
 ### Direct Call Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-common-function.png)
 
 ### File Include C(files)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-common-file-normalized.png)
 
 ### Direct Call C(calls)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-common-function-normalized.png)
 
 Data: [complexity-common.csv](complexity-common.csv)
 
@@ -98,19 +98,19 @@ Data: [complexity-common.csv](complexity-common.csv)
 
 ### File Include Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-server-file.png)
 
 ### Direct Call Complexity Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-server-function.png)
 
 ### File Include C(files)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-server-file-normalized.png)
 
 ### Direct Call C(calls)/N Over Commits
 
-Plot not available (gnuplot not installed).
+![](complexity-server-function-normalized.png)
 
 Data: [complexity-server.csv](complexity-server.csv)
 
