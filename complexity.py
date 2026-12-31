@@ -4,19 +4,21 @@ import argparse
 import csv
 import io
 import json
-import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cmake_targets
+
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".C"}
-CSV_VERSION = "2"
+CSV_VERSION = "3"
 CSV_FIELDS = (
     "schema_version",
     "commit",
@@ -36,15 +38,9 @@ CSV_COLUMNS = {field: index + 1 for index, field in enumerate(CSV_FIELDS)}
 class Target:
     name: str
     slug: str
-    dirs: tuple
-    source_dir: str
-    output_markers: tuple
+    cache_dirs: tuple
+    cmake_target: str
     cmake_flags: tuple = ()
-    recursive: bool = True
-    scope_key_dirs: tuple = ()
-    include_dirs: tuple = ()
-    call_source_dirs: tuple = ()
-    source_files: tuple = ()
 
     @property
     def output_prefix(self):
@@ -52,58 +48,35 @@ class Target:
 
 TARGET_LIST = (
     Target(
-        "libllama",
-        "libllama",
-        ("include", "src"),
-        "src",
-        ("llama.dir",),
-        scope_key_dirs=("src", "include"),
-        include_dirs=("include", "src", "ggml/include", "ggml/src"),
-        call_source_dirs=("src",),
-    ),
-    Target(
         "libggml-base",
         "ggml-base",
-        ("ggml/include", "ggml/src"),
-        "ggml/src",
-        ("ggml-base.dir",),
-        ("-DCMAKE_UNITY_BUILD=OFF",),
-        recursive=False,
-        include_dirs=("include", "ggml/include", "ggml/src"),
-        call_source_dirs=("ggml/src",),
-        source_files=(
-            "ggml/src/ggml.c",
-            "ggml/src/ggml.cpp",
-            "ggml/src/ggml-alloc.c",
-            "ggml/src/ggml-backend.cpp",
-            "ggml/src/ggml-backend-meta.cpp",
-            "ggml/src/ggml-opt.cpp",
-            "ggml/src/ggml-threading.cpp",
-            "ggml/src/ggml-quants.c",
-            "ggml/src/gguf.cpp",
-        ),
+        ("include", "ggml/include", "ggml/src"),
+        "ggml-base",
+        cmake_flags=("-DCMAKE_UNITY_BUILD=OFF",),
+    ),
+    Target(
+        "libllama",
+        "libllama",
+        ("include", "src", "ggml/include", "ggml/src"),
+        "llama",
     ),
     Target(
         "libcommon",
         "common",
-        ("common",),
-        "common",
-        ("llama-common.dir",),
+        ("include", "common", "src", "ggml/include", "ggml/src"),
+        "llama-common",
         (
             "-DLLAMA_BUILD_COMMON=ON",
             "-DLLAMA_BUILD_TOOLS=OFF",
             "-DLLAMA_BUILD_SERVER=OFF",
             "-DCMAKE_UNITY_BUILD=OFF",
         ),
-        include_dirs=("include", "common", "src", "ggml/include", "ggml/src"),
-        call_source_dirs=("common",),
     ),
     Target(
         "tools/server",
         "server",
-        ("tools/server",),
-        "tools/server",
-        ("server-context.dir", "llama-server-impl.dir", "llama-server.dir"),
+        ("include", "common", "tools", "tools/server", "tools/mtmd", "src", "ggml/include", "ggml/src"),
+        "server-context",
         (
             "-DLLAMA_BUILD_COMMON=ON",
             "-DLLAMA_BUILD_TOOLS=ON",
@@ -112,19 +85,10 @@ TARGET_LIST = (
             "-DLLAMA_USE_PREBUILT_UI=OFF",
             "-DCMAKE_UNITY_BUILD=OFF",
         ),
-        include_dirs=("include", "common", "tools", "tools/server", "tools/mtmd", "src", "ggml/include", "ggml/src"),
-        call_source_dirs=("tools/server",),
     ),
 )
 TARGETS = {target.name: target for target in TARGET_LIST}
-TARGET_SCOPES = {
-    "libllama": "`include/` and `src/`, covering the `llama` library target",
-    "libggml-base": "`ggml/include/` and `ggml/src/`, covering the `ggml-base` library target",
-    "libcommon": "`common/`, covering the `llama-common` library target",
-    "tools/server": "`tools/server/`, covering `server-context`, `llama-server-impl`, and `llama-server`",
-}
-
-
+TARGETS.update({target.cmake_target: target for target in TARGET_LIST})
 CMAKE_FLAGS = (
     "-DGGML_CCACHE=OFF",
     "-DGGML_METAL=OFF",
@@ -196,21 +160,10 @@ def source_path(entry):
     return path.resolve()
 
 
-def entry_output(entry):
-    if entry.get("output"):
-        return entry["output"]
-    return " ".join(entry.get("arguments") or shlex.split(entry["command"]))
-
-
-def is_within(path, directory):
-    try:
-        path.resolve().relative_to(directory.resolve())
-        return True
-    except ValueError:
-        return False
-
-
 def configure_compile_commands(root, build, flags=CMAKE_FLAGS):
+    query = build / ".cmake" / "api" / "v1" / "query"
+    query.mkdir(parents=True, exist_ok=True)
+    (query / "codemodel-v2").touch()
     command = ["cmake", "-S", str(root), "-B", str(build), *flags]
     result = subprocess.run(
         command,
@@ -225,6 +178,94 @@ def configure_compile_commands(root, build, flags=CMAKE_FLAGS):
     if not database.is_file():
         raise RuntimeError(f"cmake did not generate {database}")
     return json.loads(database.read_text())
+
+
+def discover_cmake_target(build, target):
+    reply = build / ".cmake" / "api" / "v1" / "reply"
+    targets = cmake_targets.load_cmake_targets_from_directory(reply)
+    if target.cmake_target not in targets:
+        raise RuntimeError(f"CMake target {target.cmake_target} not found in {reply}")
+    return targets[target.cmake_target]
+
+
+def create_target_file_snapshot(root, config):
+    root = root.resolve()
+    directories = [root / "include", root / "src", root]
+    directories.extend(root / directory for directory in config["include_dirs"])
+    directories = list(dict.fromkeys(path.resolve() for path in directories))
+    all_files = analyze_files.source_files(root)
+    seed_files = config.get("seed_files", config["scope_files"])
+    files = {relative: all_files[relative] for relative in seed_files if relative in all_files}
+    if not files:
+        raise RuntimeError(f"no discovered source files found for {config['name']}")
+    by_name = defaultdict(list)
+    for relative in all_files:
+        by_name[Path(relative).name].append(relative)
+    edges = set()
+    unresolved = set()
+    pending = list(files)
+    pending_index = 0
+    while pending_index < len(pending):
+        relative = pending[pending_index]
+        pending_index += 1
+        path = files[relative]
+        for delimiter, name in analyze_files.read_includes(path):
+            name = name.replace("\\", "/")
+            candidates = [path.parent / name]
+            candidates.extend(directory / name for directory in directories)
+            included = None
+            for candidate in candidates:
+                candidate_relative = analyze_files.relative_path(root, candidate)
+                if candidate_relative in all_files:
+                    included = candidate_relative
+                    break
+            if included is None:
+                matches = by_name.get(Path(name).name, [])
+                if len(matches) == 1:
+                    included = matches[0]
+            if included is not None:
+                edges.add((relative, included))
+                if included not in files:
+                    files[included] = all_files[included]
+                    pending.append(included)
+            elif delimiter == '"':
+                unresolved.add((relative, name))
+    return {
+        "version": 1,
+        "kind": "files",
+        "root": str(root),
+        "scope": {
+            "include_dirs": list(config["include_dirs"]),
+            "scope_dirs": list(config.get("scope_dirs", [])),
+            "scope_files": list(config["scope_files"]),
+            "seed_files": list(seed_files),
+        },
+        "graph": {
+            "nodes": sorted(files),
+            "edges": [list(edge) for edge in sorted(edges)],
+        },
+        "unresolved_quoted_includes": len(unresolved),
+    }
+
+
+def select_cmake_entries(entries, root, build, config):
+    root = root.resolve()
+    scope_files = set(config["scope_files"])
+    selected = []
+    for entry in entries:
+        source = source_path(entry)
+        if cmake_targets.is_cmake_unity_source(source, build):
+            selected.append(entry)
+            continue
+        try:
+            relative = source.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if relative in scope_files and source.suffix in SOURCE_SUFFIXES:
+            selected.append(entry)
+    if not selected:
+        raise RuntimeError(f"no compile commands found for CMake target {config['name']}")
+    return selected
 
 
 def generate_ui_headers(root, build):
@@ -270,136 +311,6 @@ def generate_ui_headers(root, build):
         raise RuntimeError(f"UI header generation failed for {root}:\n{result.stdout + result.stderr}")
 
 
-def rewrite_arguments(arguments, template, source, root, scope, directories):
-    template_source = source_path(template)
-    raw_template_source = template["file"]
-    directory = Path(template["directory"])
-    replacements = tuple((str(root / directory), str(scope / directory)) for directory in directories)
-    rewritten = []
-    for argument in arguments:
-        if argument in {str(template_source), raw_template_source}:
-            rewritten.append(str(source))
-            continue
-        candidate = Path(argument)
-        if not candidate.is_absolute():
-            candidate = directory / candidate
-        if candidate.resolve() == template_source:
-            rewritten.append(str(source))
-            continue
-        for original, replacement in replacements:
-            argument = argument.replace(original, replacement)
-        rewritten.append(argument)
-    return rewritten
-
-
-def make_target_compile_commands(entries, root, scope, database, target):
-    templates = [
-        entry
-        for entry in entries
-        if is_within(source_path(entry), root / target.source_dir)
-        and source_path(entry).suffix in SOURCE_SUFFIXES
-        and any(marker in entry_output(entry) for marker in target.output_markers)
-    ]
-    if not templates:
-        raise RuntimeError(f"no original {target.name} compile commands found in {database}")
-    scoped_entries = []
-    for template in templates:
-        original = source_path(template)
-        relative = original.relative_to(root / target.source_dir)
-        source = scope / target.source_dir / relative
-        if not source.is_file():
-            raise RuntimeError(f"missing scoped source {source}")
-        arguments = template.get("arguments") or shlex.split(template["command"])
-        scoped_entries.append({
-            "directory": template["directory"],
-            "file": str(source),
-            "arguments": rewrite_arguments(
-                arguments,
-                template,
-                source,
-                root,
-                scope,
-                target.dirs if target.recursive else target.dirs[:1],
-            ),
-        })
-    database.write_text(json.dumps(scoped_entries, indent=2) + "\n")
-
-
-def make_scoped_compile_commands(entries, root, scope, database, target):
-    if target.slug != "libllama":
-        make_target_compile_commands(entries, root, scope, database, target)
-        return
-    templates = [
-        entry
-        for entry in entries
-        if is_within(source_path(entry), root / target.source_dir)
-        and source_path(entry).suffix in SOURCE_SUFFIXES
-    ]
-    unity_templates = [
-        entry
-        for entry in entries
-        if any(marker in str(source_path(entry)) for marker in target.output_markers)
-        and "/Unity/" in str(source_path(entry))
-    ]
-    if not templates and not unity_templates:
-        raise RuntimeError(f"no original {target.name} compile commands found in {database}")
-    by_suffix = {}
-    for entry in templates:
-        by_suffix.setdefault(source_path(entry).suffix, entry)
-    unity_sources = set()
-    scoped_unity_entries = []
-    unity_scope = scope / target.source_dir / ".complexity-unity"
-
-    def add_unity_entry(template, scoped_unity):
-        arguments = template.get("arguments") or shlex.split(template["command"])
-        scoped_unity_entries.append({
-            "directory": template["directory"],
-            "file": str(scoped_unity),
-            "arguments": rewrite_arguments(arguments, template, scoped_unity, root, scope, target.dirs),
-        })
-
-    if unity_templates:
-        unity_scope.mkdir()
-        for template in unity_templates:
-            unity = source_path(template)
-            original_text = unity.read_text()
-            for line in original_text.splitlines():
-                if not line.lstrip().startswith('#include "'):
-                    continue
-                included = Path(line.split('"', 2)[1])
-                if not included.is_absolute():
-                    included = unity.parent / included
-                unity_sources.add(included.resolve())
-            text = original_text
-            for original, replacement in (
-                (str(root / directory), str(scope / directory)) for directory in target.dirs
-            ):
-                text = text.replace(original, replacement)
-            scoped_unity = unity_scope / unity.name
-            scoped_unity.write_text(text)
-            add_unity_entry(template, scoped_unity)
-    scoped_entries = []
-    for source in sorted((scope / target.source_dir).rglob("*")):
-        if not source.is_file() or source.suffix not in SOURCE_SUFFIXES:
-            continue
-        if unity_scope in source.parents:
-            continue
-        original = root / source.relative_to(scope)
-        if original.resolve() in unity_sources:
-            continue
-        template = by_suffix.get(source.suffix, (templates or unity_templates)[0])
-        arguments = template.get("arguments") or shlex.split(template["command"])
-        scoped_entries.append({
-            "directory": template["directory"],
-            "file": str(source),
-            "arguments": rewrite_arguments(arguments, template, source, root, scope, target.dirs),
-        })
-    scoped_entries.extend(scoped_unity_entries)
-    if not scoped_entries:
-        raise RuntimeError(f"no {target.name} sources found in {scope / target.source_dir}")
-    database.write_text(json.dumps(scoped_entries, indent=2) + "\n")
-
-
 def framework_arguments(arguments):
     result = []
     index = 0
@@ -417,7 +328,7 @@ def framework_arguments(arguments):
     return result
 
 
-def prepare_call_entries(root, compile_commands, use_frameworks=False):
+def prepare_call_entries(root, compile_commands, use_frameworks=False, build_root=None):
     root = root.resolve()
     entries = json.loads(compile_commands.read_text())
     prepared = []
@@ -427,7 +338,7 @@ def prepare_call_entries(root, compile_commands, use_frameworks=False):
         source = Path(entry["file"])
         if not source.is_absolute():
             source = directory / source
-        if analyze_files.relative_path(root, source) is None:
+        if analyze_files.relative_path(root, source) is None and not cmake_targets.is_cmake_unity_source(source, build_root):
             continue
         compiler, _ = analyze_calls.command_parts(entry)
         cache_key = (compiler, source.suffix)
@@ -441,7 +352,7 @@ def prepare_call_entries(root, compile_commands, use_frameworks=False):
 
 
 def parse_translation_unit_worker(job):
-    code_stats, libclang, root, source, directory, arguments, scope_files = job
+    code_stats, libclang, root, source, directory, arguments, scope_files, build_root = job
     load_analyzers(code_stats)
     root = Path(root).resolve()
     source = Path(source)
@@ -473,10 +384,14 @@ def parse_translation_unit_worker(job):
         if location_path and not location_path.is_absolute():
             location_path = directory / location_path
         relative = analyze_files.relative_path(root, location_path) if location_path else None
-        if scope_files is None:
-            in_scope = location_path is None or relative is not None
+        if location_path is None:
+            in_scope = True
+        elif cmake_targets.is_cmake_unity_source(location_path, build_root):
+            in_scope = True
+        elif scope_files is None:
+            in_scope = relative is not None
         else:
-            in_scope = location_path is None or relative in scope_files
+            in_scope = relative in scope_files
         if in_scope:
             if cursor.kind.name in analyze_calls.FUNCTION_KINDS and cursor.is_definition():
                 usr = cursor.get_usr()
@@ -491,10 +406,10 @@ def parse_translation_unit_worker(job):
 
 
 def parse_tree_sitter_worker(job):
-    from tree_sitter_analysis import parse_translation_unit, resolve_calls
+    from tree_sitter_analysis import parse_translation_unit
 
     functions, raw_calls = parse_translation_unit(job)
-    return functions, resolve_calls(functions, raw_calls)
+    return functions, raw_calls
 
 
 def parse_worker(prepared):
@@ -504,9 +419,16 @@ def parse_worker(prepared):
 def merge_call_snapshot(root, results, backend):
     functions = {}
     calls = set()
+    raw_calls = []
     for local_functions, local_calls in results:
         functions.update(local_functions)
-        calls.update(local_calls)
+        if backend == "tree-sitter":
+            raw_calls.extend(local_calls)
+        else:
+            calls.update(local_calls)
+    if backend == "tree-sitter":
+        from tree_sitter_analysis import resolve_calls
+        calls = resolve_calls(functions, raw_calls)
     calls = {
         (caller, callee)
         for caller, callee in calls
@@ -527,162 +449,32 @@ def merge_call_snapshot(root, results, backend):
     }
 
 
-def copy_target_scope(root, scope, target):
-    scope.mkdir()
-    for directory in target.dirs:
-        source = root / directory
-        if not source.is_dir():
-            raise RuntimeError(f"missing target directory {source}")
-        destination = scope / directory
-        if target.recursive:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(source, destination)
-        else:
-            destination.mkdir(parents=True, exist_ok=True)
-            for path in source.iterdir():
-                if path.is_file():
-                    shutil.copy2(path, destination / path.name)
-
-
-def generate_version_headers(root):
-    templates = (
-        (root / "src" / "llama-version.h.in", root / "src" / "llama-version.h"),
-        (root / "ggml" / "src" / "ggml-version.h.in", root / "ggml" / "src" / "ggml-version.h"),
-    )
-    for template, output in templates:
-        if not template.is_file() or output.exists():
-            continue
-        text = template.read_text()
-        for key in ("LLAMA_VERSION", "LLAMA_BUILD_COMMIT", "GGML_VERSION", "GGML_BUILD_COMMIT"):
-            text = text.replace(f"@{key}@", "unknown")
-        for key in ("GGML_VERSION_MAJOR", "GGML_VERSION_MINOR", "GGML_VERSION_PATCH"):
-            text = text.replace(f"@{key}@", "0")
-        output.write_text(text)
-
-
-def generic_compile_commands(root, target, build):
-    entries = []
-    include_dirs = [root, root / "vendor"]
-    include_dirs.extend(root / directory for directory in (target.include_dirs or target.dirs))
-    include_dirs.append(root / target.source_dir)
-    if target.slug == "server":
-        include_dirs.append(build / "ui" / "apps" / "chat")
-    include_dirs = list(dict.fromkeys(path.resolve() for path in include_dirs if path.is_dir()))
-    for source_dir in target.call_source_dirs or target.dirs:
-        for source in sorted((root / source_dir).rglob("*")):
-            if not source.is_file() or source.suffix not in SOURCE_SUFFIXES:
-                continue
-            relative = source.relative_to(root).as_posix()
-            if target.source_files and relative not in target.source_files:
-                continue
-            compiler = "cc" if source.suffix == ".c" else "c++"
-            standard = "c17" if source.suffix == ".c" else "c++17"
-            arguments = [compiler, f"-std={standard}"]
-            arguments.extend(f"-I{directory}" for directory in include_dirs)
-            arguments.extend(("-c", relative, "-o", str(build / "objects" / Path(relative).with_suffix(".o"))))
-            entries.append({
-                "directory": str(root),
-                "file": relative,
-                "command": shlex.join(arguments),
-            })
-    if not entries:
-        raise RuntimeError(f"no generic {target.name} compile commands found")
-    return entries
-
-
-def prepare_tree_sitter_commit(repo, commit, work_root, code_stats, target):
+def prepare_commit(repo, commit, work_root, code_stats, target, backend):
     load_analyzers(code_stats)
     commit_root = (work_root / target.slug / commit).resolve()
     root = commit_root / "source"
-    scope = commit_root / "scope"
     build = commit_root / "build"
     extract_commit(repo, commit, root)
-    copy_target_scope(root, scope, target)
-    generate_version_headers(root)
+    entries = configure_compile_commands(
+        root,
+        build,
+        CMAKE_FLAGS + target.cmake_flags + ("-DCMAKE_UNITY_BUILD=OFF",),
+    )
+    config = discover_cmake_target(build, target)
     if target.slug == "server":
         generate_ui_headers(root, build)
-    entries = generic_compile_commands(root, target, build)
-    if target.slug != "libllama":
-        target_sources = {entry["file"] for entry in entries}
-        for source in (scope / target.source_dir).rglob("*"):
-            if (
-                source.is_file()
-                and source.suffix in SOURCE_SUFFIXES
-                and source.relative_to(scope).as_posix() not in target_sources
-            ):
-                source.unlink()
-    file_snapshot = analyze_files.create_file_snapshot(scope, include_dirs=target.dirs)
+    selected = select_cmake_entries(entries, root, build, config)
+    file_snapshot = create_target_file_snapshot(root, config)
     file_metrics = analyze_files.graph_metrics(file_snapshot["graph"])
     scoped_database = commit_root / "compile-commands.json"
-    scoped_database.write_text(json.dumps(entries, indent=2) + "\n")
+    scoped_database.write_text(json.dumps(selected, indent=2) + "\n")
     return {
         "root": root,
-        "scope_files": set(file_snapshot["graph"]["nodes"]),
-        "backend": "tree-sitter",
-        "file_metrics": file_metrics,
-        "entries": prepare_call_entries(root, scoped_database, target.slug != "libllama"),
-        "info": commit_info(repo, commit),
-    }
-
-
-def prepare_commit(repo, commit, work_root, code_stats, target, backend):
-    if backend == "tree-sitter" and target.slug != "libllama":
-        return prepare_tree_sitter_commit(repo, commit, work_root, code_stats, target)
-    load_analyzers(code_stats)
-    commit_root = (work_root / target.slug / commit).resolve()
-    root = commit_root / "source"
-    scope = commit_root / "scope"
-    build = commit_root / "build"
-    extract_commit(repo, commit, root)
-    copy_target_scope(root, scope, target)
-    if not (scope / target.source_dir).is_dir():
-        raise RuntimeError(f"{commit} has no {target.source_dir} directory")
-    if target.slug == "libllama":
-        cmake_lists = root / "src" / "CMakeLists.txt"
-        with cmake_lists.open("a") as handle:
-            handle.write(
-                "\nfile(GLOB LLAMA_COMPLEXITY_NON_MODEL_SOURCES \"*.cpp\")\n"
-                "set_source_files_properties(${LLAMA_COMPLEXITY_NON_MODEL_SOURCES} "
-                "PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)\n"
-            )
-    entries = configure_compile_commands(root, build, CMAKE_FLAGS + target.cmake_flags)
-    if target.slug != "libllama":
-        target_sources = {
-            source_path(entry).relative_to(root).as_posix()
-            for entry in entries
-            if is_within(source_path(entry), root / target.source_dir)
-            and source_path(entry).suffix in SOURCE_SUFFIXES
-            and any(marker in entry_output(entry) for marker in target.output_markers)
-        }
-        for source in (scope / target.source_dir).rglob("*"):
-            if (
-                source.is_file()
-                and source.suffix in SOURCE_SUFFIXES
-                and source.relative_to(scope).as_posix() not in target_sources
-            ):
-                source.unlink()
-    file_snapshot = analyze_files.create_file_snapshot(
-        scope,
-        include_dirs=target.dirs,
-    )
-    file_metrics = analyze_files.graph_metrics(file_snapshot["graph"])
-    if target.slug == "server":
-        generate_ui_headers(root, build)
-    scoped_database = commit_root / "compile-commands.json"
-    if target.slug == "libllama":
-        make_scoped_compile_commands(entries, root, scope, scoped_database, target)
-        call_root = scope
-        scope_files = None
-    else:
-        make_target_compile_commands(entries, root, root, scoped_database, target)
-        call_root = root
-        scope_files = set(file_snapshot["graph"]["nodes"])
-    return {
-        "root": call_root,
-        "scope_files": scope_files,
+        "build_root": str(build),
+        "scope_files": set(config["scope_files"]),
         "backend": backend,
         "file_metrics": file_metrics,
-        "entries": prepare_call_entries(call_root, scoped_database, target.slug != "libllama"),
+        "entries": prepare_call_entries(root, scoped_database, target.slug != "libllama", build),
         "info": commit_info(repo, commit),
     }
 
@@ -719,6 +511,7 @@ def parse_job(code_stats, libclang, prepared, item):
             preprocess_arguments,
             prepared.get("scope_files"),
             compiler,
+            prepared.get("build_root"),
         )
     return (
         str(code_stats),
@@ -728,6 +521,7 @@ def parse_job(code_stats, libclang, prepared, item):
         str(directory),
         arguments,
         prepared.get("scope_files"),
+        prepared.get("build_root"),
     )
 
 
@@ -781,7 +575,7 @@ def generate_plot(csv_path, plot_paths, target):
         timestamp = CSV_COLUMNS["timestamp"]
         script = f"""set terminal png size 1000,500 enhanced
 set output '{plot_path}'
-set title '{target.name} {title} cyclomatic complexity'
+set title '{target.cmake_target} {title} cyclomatic complexity'
 set ylabel '{ylabel}'
 set xlabel 'Commit date'
 set grid
@@ -853,7 +647,7 @@ def generate_combined_readme(output_dir, repo, head_commit):
         target_data.append((target, csv_path, rows, current, info))
     for target, _, _, current, _ in target_data:
         lines.append(
-            f"| {target.name} | {current['file_nodes']} | {current['file_cyclomatic_complexity']} | "
+            f"| {target.cmake_target} | {current['file_nodes']} | {current['file_cyclomatic_complexity']} | "
             f"{normalized_text(current['file_complexity_per_node'])} | {current['call_nodes']} | "
             f"{current['function_cyclomatic_complexity']} | {normalized_text(current['function_complexity_per_node'])} |"
         )
@@ -861,10 +655,10 @@ def generate_combined_readme(output_dir, repo, head_commit):
         commit_url = f"https://github.com/ggml-org/llama.cpp/commit/{info['commit']}"
         lines.extend([
             "",
-            f"## {target.name}",
+            f"## {target.cmake_target}",
             "",
             f"- **Commit:** [{(info['commit'][:7])}]({commit_url}) ({info['subject']})",
-            f"- **Scope:** {TARGET_SCOPES[target.name]}",
+            f"- **Scope:** CMake target `{target.cmake_target}`; sources and include paths discovered from the CMake File API",
             f"- **Commits measured:** {len(rows)}",
             f"- **Call backend:** {current['backend']}",
             "",
@@ -896,8 +690,14 @@ def generate_combined_readme(output_dir, repo, head_commit):
 
 
 def scope_key(repo, commit, target):
-    keys = []
-    for directory in target.scope_key_dirs or target.dirs:
+    keys = [target.cmake_target]
+    directories = list(dict.fromkeys([
+        *target.cache_dirs,
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "cmake",
+    ]))
+    for directory in directories:
         result = subprocess.run(
             ["git", "rev-parse", "--verify", f"{commit}:{directory}"],
             cwd=repo,
@@ -1020,7 +820,7 @@ def run_target(args, target, repo, code_stats, output_dir, head_commit, commits)
     legacy_plot = output_dir / "complexity.png" if target.slug == "libllama" else output_dir / f"{prefix}.png"
     rows = read_existing_rows(csv_path, repo, args.backend)
     missing = [commit for commit in commits if commit not in rows]
-    print(f"{target.name}: analyzed commits: {len(commits)}; new: {len(missing)}; cached: {len(commits) - len(missing)}", flush=True)
+    print(f"{target.cmake_target}: analyzed commits: {len(commits)}; new: {len(missing)}; cached: {len(commits) - len(missing)}", flush=True)
     groups = {}
     for commit in missing:
         groups.setdefault(scope_key(repo, commit, target), []).append(commit)
@@ -1054,7 +854,7 @@ def run_target(args, target, repo, code_stats, output_dir, head_commit, commits)
                         "timestamp": info["timestamp"],
                     }
     if head_commit not in rows:
-        print(f"complexity: no {target.name} metrics for head {head_commit}", file=sys.stderr)
+        print(f"complexity: no {target.cmake_target} metrics for head {head_commit}", file=sys.stderr)
         return 2
     write_csv(csv_path, list(rows.values()))
     legacy_plot.unlink(missing_ok=True)
@@ -1080,7 +880,8 @@ def main(argv=None):
     requested = read_backfill_commits(args.backfill_from) if args.backfill_from else []
     requested.append(head_commit)
     commits = list(dict.fromkeys(resolve_commit(repo, commit) for commit in requested))
-    selected = [TARGETS[name] for name in (args.targets or TARGETS)]
+    selected_names = args.targets or [target.name for target in TARGET_LIST]
+    selected = [TARGETS[name] for name in selected_names]
     for target in selected:
         result = run_target(args, target, repo, code_stats, output_dir, head_commit, commits)
         if result:

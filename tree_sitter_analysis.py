@@ -5,6 +5,8 @@ import subprocess
 from collections import defaultdict
 from pathlib import Path
 
+from cmake_targets import is_cmake_unity_source
+
 LINE_MARKER = re.compile(r'^#\s+(\d+)\s+"((?:\\.|[^"\\])*)"')
 SCOPE_NODES = {"namespace_definition", "class_specifier", "struct_specifier", "union_specifier"}
 DECLARATOR_NODES = {
@@ -135,7 +137,7 @@ def preprocess(source, directory, arguments, compiler):
     return result.stdout.decode("utf-8", errors="replace")
 
 
-def extract(root, source, directory, scope_files, preprocessed):
+def extract(root, source, directory, scope_files, preprocessed, build_root=None):
     if source.suffix == ".c":
         import tree_sitter_c
         language = tree_sitter_c.language()
@@ -155,6 +157,8 @@ def extract(root, source, directory, scope_files, preprocessed):
         path = Path(location)
         if not path.is_absolute():
             path = directory / path
+        if is_cmake_unity_source(path, build_root):
+            return True
         relative = relative_path(root, path)
         if scope_files is None:
             return relative is not None
@@ -180,7 +184,7 @@ def extract(root, source, directory, scope_files, preprocessed):
                     functions[full_name] = full_name
                     child_current = full_name
                 else:
-                    continue
+                    child_current = None
         if node.type == "call_expression" and child_current:
             name = call_name(node)
             location, _ = source_map.location(node.start_point.row, directory)
@@ -194,12 +198,16 @@ def extract(root, source, directory, scope_files, preprocessed):
 
 
 def parse_translation_unit(job):
-    root, source, directory, arguments, scope_files, compiler = job
+    if len(job) == 6:
+        root, source, directory, arguments, scope_files, compiler = job
+        build_root = None
+    else:
+        root, source, directory, arguments, scope_files, compiler, build_root = job
     root = Path(root)
     source = Path(source)
     directory = Path(directory)
     preprocessed = preprocess(source, directory, arguments, compiler)
-    return extract(root, source, directory, scope_files, preprocessed)
+    return extract(root, source, directory, scope_files, preprocessed, build_root)
 
 
 def resolve_calls(functions, raw_calls):
