@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   update:
-    runs-on: [self-hosted, gnuplot]
+    runs-on: [self-hosted]
     steps:
       - uses: actions/checkout@v6
 
