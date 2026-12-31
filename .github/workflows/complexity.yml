@@ -15,10 +15,14 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Install analysis dependencies
-        run: python3 -m pip install --user --disable-pip-version-check tree-sitter==0.27.0 tree-sitter-cpp==0.23.4 tree-sitter-c==0.24.2
+        run: |
+          python3 -m venv "$RUNNER_TEMP/complexity-venv"
+          "$RUNNER_TEMP/complexity-venv/bin/python" -m pip install --disable-pip-version-check tree-sitter==0.27.0 tree-sitter-cpp==0.23.4 tree-sitter-c==0.24.2
 
       - name: Run complexity
-        run: ./complexity.sh
+        run: |
+          export PATH="$RUNNER_TEMP/complexity-venv/bin:$PATH"
+          ./complexity.sh
         env:
           JOBS: 4
 
