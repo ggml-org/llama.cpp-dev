@@ -14,14 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-        env:
-          RUNNER_TOOL_CACHE: ${{ runner.temp }}/tool-cache
-
       - name: Install analysis dependencies
-        run: python3 -m pip install --disable-pip-version-check tree-sitter==0.27.0 tree-sitter-cpp==0.23.4 tree-sitter-c==0.24.2
+        run: python3 -m pip install --user --disable-pip-version-check tree-sitter==0.27.0 tree-sitter-cpp==0.23.4 tree-sitter-c==0.24.2
 
       - name: Run complexity
         run: ./complexity.sh
