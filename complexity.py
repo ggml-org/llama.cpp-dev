@@ -352,7 +352,7 @@ def framework_arguments(arguments):
     return result
 
 
-def prepare_call_entries(root, compile_commands, use_frameworks=False, build_root=None):
+def prepare_call_entries(root, compile_commands, use_frameworks=False, build_root=None, use_system_includes=False):
     root = root.resolve()
     entries = json.loads(compile_commands.read_text())
     prepared = []
@@ -365,11 +365,13 @@ def prepare_call_entries(root, compile_commands, use_frameworks=False, build_roo
         if analyze_files.relative_path(root, source) is None and not cmake_targets.is_cmake_unity_source(source, build_root):
             continue
         compiler, _ = analyze_calls.command_parts(entry)
-        cache_key = (compiler, source.suffix)
-        if cache_key not in system_cache:
-            system_arguments = analyze_calls.system_arguments(compiler, source, ())
-            system_cache[cache_key] = framework_arguments(system_arguments) if use_frameworks else system_arguments
-        preprocess_arguments = analyze_calls.clean_arguments(entry, source) + system_cache[cache_key]
+        preprocess_arguments = analyze_calls.clean_arguments(entry, source)
+        if use_system_includes:
+            cache_key = (compiler, source.suffix)
+            if cache_key not in system_cache:
+                system_arguments = analyze_calls.system_arguments(compiler, source, ())
+                system_cache[cache_key] = framework_arguments(system_arguments) if use_frameworks else system_arguments
+            preprocess_arguments += system_cache[cache_key]
         arguments = [*preprocess_arguments, f"-working-directory={directory}"]
         prepared.append((source, directory, arguments, preprocess_arguments, compiler))
     return prepared
@@ -499,7 +501,7 @@ def prepare_commit(repo, commit, work_root, code_stats, target, backend):
         "scope_files": set(config["scope_files"]),
         "backend": backend,
         "file_metrics": file_metrics,
-        "entries": prepare_call_entries(root, scoped_database, target.slug != "libllama", build),
+        "entries": prepare_call_entries(root, scoped_database, target.slug != "libllama", build, backend == "libclang"),
         "info": commit_info(repo, commit),
     }
 
