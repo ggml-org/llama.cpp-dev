@@ -1,21 +1,21 @@
 # llama.cpp Complexity
 
-Auto-generated on 2027-01-01 07:45:03 UTC
+Auto-generated on 2027-01-01 12:22:50 UTC
 
 ## Current Metrics
 
 | Target | File nodes | C(files) | Call nodes | C(calls) |
 | --- | ---: | ---: | ---: | ---: |
 | ggml-base | 24 | 41 | 1001 | 1188 |
-| llama | 275 | 274 | 3104 | 7932 |
-| llama-common | 112 | 190 | 1641 | 3131 |
-| server-context | 66 | 126 | 838 | 1077 |
+| llama | 276 | 278 | 3118 | 8009 |
+| llama-common | 112 | 190 | 1651 | 3158 |
+| server-context | 66 | 126 | 846 | 1087 |
 
 ## ggml-base
 
-- **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
+- **Commit:** [2836c22](https://github.com/ggml-org/llama.cpp/commit/2836c22f36f803f83b7bf6804f52f3d8ace96562) (opencl: bug fix for Adreno A6x, write the q4_0 noshuffle GEMM output through the parent buffer (#36357))
 - **Scope:** CMake target `ggml-base`; sources and include paths discovered from the CMake File API
-- **Commits measured:** 156
+- **Commits measured:** 157
 - **Call backend:** tree-sitter
 
 ### File and Direct Call Complexity Over Commits
@@ -27,9 +27,9 @@ Data: [complexity-ggml-base.csv](complexity-ggml-base.csv)
 
 ## llama
 
-- **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
+- **Commit:** [2836c22](https://github.com/ggml-org/llama.cpp/commit/2836c22f36f803f83b7bf6804f52f3d8ace96562) (opencl: bug fix for Adreno A6x, write the q4_0 noshuffle GEMM output through the parent buffer (#36357))
 - **Scope:** CMake target `llama`; sources and include paths discovered from the CMake File API
-- **Commits measured:** 156
+- **Commits measured:** 157
 - **Call backend:** tree-sitter
 
 ### File and Direct Call Complexity Over Commits
@@ -41,9 +41,9 @@ Data: [complexity.csv](complexity.csv)
 
 ## llama-common
 
-- **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
+- **Commit:** [2836c22](https://github.com/ggml-org/llama.cpp/commit/2836c22f36f803f83b7bf6804f52f3d8ace96562) (opencl: bug fix for Adreno A6x, write the q4_0 noshuffle GEMM output through the parent buffer (#36357))
 - **Scope:** CMake target `llama-common`; sources and include paths discovered from the CMake File API
-- **Commits measured:** 156
+- **Commits measured:** 157
 - **Call backend:** tree-sitter
 
 ### File and Direct Call Complexity Over Commits
@@ -55,9 +55,9 @@ Data: [complexity-common.csv](complexity-common.csv)
 
 ## server-context
 
-- **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
+- **Commit:** [2836c22](https://github.com/ggml-org/llama.cpp/commit/2836c22f36f803f83b7bf6804f52f3d8ace96562) (opencl: bug fix for Adreno A6x, write the q4_0 noshuffle GEMM output through the parent buffer (#36357))
 - **Scope:** CMake target `server-context`; sources and include paths discovered from the CMake File API
-- **Commits measured:** 156
+- **Commits measured:** 157
 - **Call backend:** tree-sitter
 
 ### File and Direct Call Complexity Over Commits
