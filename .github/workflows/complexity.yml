@@ -31,7 +31,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add README-complexity.md complexity*.csv complexity*.png
-          git rm --ignore-unmatch README-complexity-*.md complexity.png
+          git rm --ignore-unmatch README-complexity-*.md complexity.png complexity*-normalized.png complexity*-file.png complexity*-function.png
           git commit -m "auto: update target complexity" || exit 0
           git stash --include-untracked && git pull --rebase origin "$(git branch --show-current)"
           git push

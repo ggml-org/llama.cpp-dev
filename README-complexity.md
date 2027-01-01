@@ -1,116 +1,68 @@
 # llama.cpp Complexity
 
-Auto-generated on 2026-12-31 09:18:22 UTC
+Auto-generated on 2027-01-01 07:45:03 UTC
 
 ## Current Metrics
 
-| Target | File nodes | C(files) | C(files)/N | Call nodes | C(calls) | C(calls)/N |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| libllama | 269 | 231 | 0.859 | 3593 | 2990 | 0.832 |
-| libggml-base | 39 | 49 | 1.256 | 1044 | 885 | 0.848 |
-| libcommon | 100 | 149 | 1.490 | 1646 | 2256 | 1.371 |
-| tools/server | 39 | 54 | 1.385 | 1101 | 1268 | 1.152 |
+| Target | File nodes | C(files) | Call nodes | C(calls) |
+| --- | ---: | ---: | ---: | ---: |
+| ggml-base | 24 | 41 | 1001 | 1188 |
+| llama | 275 | 274 | 3104 | 7932 |
+| llama-common | 112 | 190 | 1641 | 3131 |
+| server-context | 66 | 126 | 838 | 1077 |
 
-## libllama
+## ggml-base
 
 - **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
-- **Scope:** `include/` and `src/`, covering the `llama` library target
+- **Scope:** CMake target `ggml-base`; sources and include paths discovered from the CMake File API
 - **Commits measured:** 156
 - **Call backend:** tree-sitter
 
-### File Include Complexity Over Commits
+### File and Direct Call Complexity Over Commits
 
-![](complexity-file.png)
-
-### Direct Call Complexity Over Commits
-
-![](complexity-function.png)
-
-### File Include C(files)/N Over Commits
-
-![](complexity-file-normalized.png)
-
-### Direct Call C(calls)/N Over Commits
-
-![](complexity-function-normalized.png)
-
-Data: [complexity.csv](complexity.csv)
-
-
-## libggml-base
-
-- **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
-- **Scope:** `ggml/include/` and `ggml/src/`, covering the `ggml-base` library target
-- **Commits measured:** 156
-- **Call backend:** tree-sitter
-
-### File Include Complexity Over Commits
-
-![](complexity-ggml-base-file.png)
-
-### Direct Call Complexity Over Commits
-
-![](complexity-ggml-base-function.png)
-
-### File Include C(files)/N Over Commits
-
-![](complexity-ggml-base-file-normalized.png)
-
-### Direct Call C(calls)/N Over Commits
-
-![](complexity-ggml-base-function-normalized.png)
+![](complexity-ggml-base-combined.png)
 
 Data: [complexity-ggml-base.csv](complexity-ggml-base.csv)
 
 
-## libcommon
+## llama
 
 - **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
-- **Scope:** `common/`, covering the `llama-common` library target
+- **Scope:** CMake target `llama`; sources and include paths discovered from the CMake File API
 - **Commits measured:** 156
 - **Call backend:** tree-sitter
 
-### File Include Complexity Over Commits
+### File and Direct Call Complexity Over Commits
 
-![](complexity-common-file.png)
+![](complexity-combined.png)
 
-### Direct Call Complexity Over Commits
+Data: [complexity.csv](complexity.csv)
 
-![](complexity-common-function.png)
 
-### File Include C(files)/N Over Commits
+## llama-common
 
-![](complexity-common-file-normalized.png)
+- **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
+- **Scope:** CMake target `llama-common`; sources and include paths discovered from the CMake File API
+- **Commits measured:** 156
+- **Call backend:** tree-sitter
 
-### Direct Call C(calls)/N Over Commits
+### File and Direct Call Complexity Over Commits
 
-![](complexity-common-function-normalized.png)
+![](complexity-common-combined.png)
 
 Data: [complexity-common.csv](complexity-common.csv)
 
 
-## tools/server
+## server-context
 
 - **Commit:** [533fce6](https://github.com/ggml-org/llama.cpp/commit/533fce6b4d613fcd1dc9ed64510d41608aee9cb7) (opencl : fix f16 MUL_MAT with a single column on Intel GPUs (#36201))
-- **Scope:** `tools/server/`, covering `server-context`, `llama-server-impl`, and `llama-server`
+- **Scope:** CMake target `server-context`; sources and include paths discovered from the CMake File API
 - **Commits measured:** 156
 - **Call backend:** tree-sitter
 
-### File Include Complexity Over Commits
+### File and Direct Call Complexity Over Commits
 
-![](complexity-server-file.png)
-
-### Direct Call Complexity Over Commits
-
-![](complexity-server-function.png)
-
-### File Include C(files)/N Over Commits
-
-![](complexity-server-file-normalized.png)
-
-### Direct Call C(calls)/N Over Commits
-
-![](complexity-server-function-normalized.png)
+![](complexity-server-combined.png)
 
 Data: [complexity-server.csv](complexity-server.csv)
 
@@ -118,6 +70,6 @@ Data: [complexity-server.csv](complexity-server.csv)
 
 These are graph-level structural metrics, not per-function McCabe branch counts. See the [code-stats metric definitions](https://github.com/ggerganov/code-stats/blob/master/docs/metrics.md) for scope and formula details.
 
-C(files)/N is file complexity divided by file graph nodes; C(calls)/N is direct-call complexity divided by call graph nodes.
+File and direct-call plots use independent left and right y axes.
 
 Tree-sitter call resolution is syntactic and approximate; the optional libclang backend uses semantic analysis.

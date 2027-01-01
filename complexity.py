@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import shutil
@@ -248,6 +249,28 @@ def create_target_file_snapshot(root, config):
     }
 
 
+def unity_entry_in_scope(entry, root, scope_files):
+    unity = source_path(entry)
+    try:
+        lines = unity.read_text().splitlines()
+    except OSError:
+        return True
+    for line in lines:
+        stripped = line.lstrip()
+        if not stripped.startswith('#include "'):
+            continue
+        included = Path(stripped.split('"', 2)[1])
+        if not included.is_absolute():
+            included = unity.parent / included
+        try:
+            relative = included.resolve().relative_to(root).as_posix()
+        except ValueError:
+            continue
+        if relative in scope_files and included.suffix in SOURCE_SUFFIXES:
+            return True
+    return False
+
+
 def select_cmake_entries(entries, root, build, config):
     root = root.resolve()
     scope_files = set(config["scope_files"])
@@ -255,7 +278,8 @@ def select_cmake_entries(entries, root, build, config):
     for entry in entries:
         source = source_path(entry)
         if cmake_targets.is_cmake_unity_source(source, build):
-            selected.append(entry)
+            if unity_entry_in_scope(entry, root, scope_files):
+                selected.append(entry)
             continue
         try:
             relative = source.relative_to(root).as_posix()
@@ -471,6 +495,7 @@ def prepare_commit(repo, commit, work_root, code_stats, target, backend):
     return {
         "root": root,
         "build_root": str(build),
+        "include_dirs": list(config["include_dirs"]),
         "scope_files": set(config["scope_files"]),
         "backend": backend,
         "file_metrics": file_metrics,
@@ -561,22 +586,17 @@ def write_csv(path, rows):
 def generate_plot(csv_path, plot_paths, target):
     if not shutil.which("gnuplot"):
         return False
-    for plot_path in plot_paths.values():
-        plot_path.unlink(missing_ok=True)
-    generated = True
-    for key, title, field, label, ylabel in (
-        ("file", "file-include", "file_cyclomatic_complexity", "file includes", "Complexity"),
-        ("function", "direct-call", "function_cyclomatic_complexity", "direct calls", "Complexity"),
-        ("file_normalized", "file-include C(files)/N", "file_complexity_per_node", "C(files)/N", "Complexity / node"),
-        ("function_normalized", "direct-call C(calls)/N", "function_complexity_per_node", "C(calls)/N", "Complexity / node"),
-    ):
-        plot_path = plot_paths[key]
-        column = CSV_COLUMNS[field]
-        timestamp = CSV_COLUMNS["timestamp"]
-        script = f"""set terminal png size 1000,500 enhanced
+    plot_path = plot_paths["combined"]
+    plot_path.unlink(missing_ok=True)
+    file_column = CSV_COLUMNS["file_cyclomatic_complexity"]
+    call_column = CSV_COLUMNS["function_cyclomatic_complexity"]
+    timestamp = CSV_COLUMNS["timestamp"]
+    script = f"""set terminal png size 1000,500 enhanced
 set output '{plot_path}'
-set title '{target.cmake_target} {title} cyclomatic complexity'
-set ylabel '{ylabel}'
+set title '{target.cmake_target} file and direct call cyclomatic complexity'
+set ylabel 'File includes'
+set y2label 'Direct calls'
+set y2tics
 set xlabel 'Commit date'
 set grid
 set key outside right
@@ -586,38 +606,31 @@ set format x '%Y-%m-%d'
 set xtics rotate by -45
 set style data linespoints
 set datafile separator ','
-plot '{csv_path}' skip 1 using {timestamp}:{column} title '{label}' with linespoints
+plot '{csv_path}' skip 1 using {timestamp}:{file_column} axes x1y1 title 'File includes' with linespoints, '{csv_path}' skip 1 using {timestamp}:{call_column} axes x1y2 title 'Direct calls' with linespoints
 """
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".gnuplot", delete=False) as handle:
-            handle.write(script)
-            script_path = Path(handle.name)
-        try:
-            result = subprocess.run(
-                ["gnuplot", str(script_path)],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-            if result.returncode or not plot_path.is_file():
-                print(result.stderr, file=sys.stderr)
-                generated = False
-        finally:
-            script_path.unlink(missing_ok=True)
-    return generated
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".gnuplot", delete=False) as handle:
+        handle.write(script)
+        script_path = Path(handle.name)
+    try:
+        result = subprocess.run(
+            ["gnuplot", str(script_path)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode or not plot_path.is_file():
+            print(result.stderr, file=sys.stderr)
+            return False
+    finally:
+        script_path.unlink(missing_ok=True)
+    return True
 
 
 def target_plot_paths(output_dir, target):
     prefix = target.output_prefix
     return {
-        "file": output_dir / f"{prefix}-file.png",
-        "function": output_dir / f"{prefix}-function.png",
-        "file_normalized": output_dir / f"{prefix}-file-normalized.png",
-        "function_normalized": output_dir / f"{prefix}-function-normalized.png",
+        "combined": output_dir / f"{prefix}-combined.png",
     }
-
-
-def normalized_text(value):
-    return f"{float(value):.3f}" if value not in ("", None) else "n/a"
 
 
 def generate_combined_readme(output_dir, repo, head_commit):
@@ -629,8 +642,8 @@ def generate_combined_readme(output_dir, repo, head_commit):
         "",
         "## Current Metrics",
         "",
-        "| Target | File nodes | C(files) | C(files)/N | Call nodes | C(calls) | C(calls)/N |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Target | File nodes | C(files) | Call nodes | C(calls) |",
+        "| --- | ---: | ---: | ---: | ---: |",
     ]
     target_data = []
     for target in TARGET_LIST:
@@ -648,8 +661,7 @@ def generate_combined_readme(output_dir, repo, head_commit):
     for target, _, _, current, _ in target_data:
         lines.append(
             f"| {target.cmake_target} | {current['file_nodes']} | {current['file_cyclomatic_complexity']} | "
-            f"{normalized_text(current['file_complexity_per_node'])} | {current['call_nodes']} | "
-            f"{current['function_cyclomatic_complexity']} | {normalized_text(current['function_complexity_per_node'])} |"
+            f"{current['call_nodes']} | {current['function_cyclomatic_complexity']} |"
         )
     for target, csv_path, rows, current, info in target_data:
         commit_url = f"https://github.com/ggml-org/llama.cpp/commit/{info['commit']}"
@@ -665,10 +677,7 @@ def generate_combined_readme(output_dir, repo, head_commit):
         ])
         plot_paths = target_plot_paths(output_dir, target)
         for key, heading in (
-            ("file", "File Include Complexity Over Commits"),
-            ("function", "Direct Call Complexity Over Commits"),
-            ("file_normalized", "File Include C(files)/N Over Commits"),
-            ("function_normalized", "Direct Call C(calls)/N Over Commits"),
+            ("combined", "File and Direct Call Complexity Over Commits"),
         ):
             lines.extend([f"### {heading}", ""])
             if plot_paths[key].is_file():
@@ -681,7 +690,7 @@ def generate_combined_readme(output_dir, repo, head_commit):
         "",
         "These are graph-level structural metrics, not per-function McCabe branch counts. See the [code-stats metric definitions](https://github.com/ggerganov/code-stats/blob/master/docs/metrics.md) for scope and formula details.",
         "",
-        "C(files)/N is file complexity divided by file graph nodes; C(calls)/N is direct-call complexity divided by call graph nodes.",
+        "File and direct-call plots use independent left and right y axes.",
         "",
         "Tree-sitter call resolution is syntactic and approximate; the optional libclang backend uses semantic analysis.",
         "",
@@ -709,17 +718,90 @@ def scope_key(repo, commit, target):
     return tuple(keys)
 
 
+def parse_cache_key(prepared, item):
+    source, directory, arguments, preprocess_arguments, compiler = item
+    root_values = {str(prepared["root"]), str(Path(prepared["root"]).resolve())}
+    build_values = {str(prepared["build_root"]), str(Path(prepared["build_root"]).resolve())}
+
+    def normalize_text(value):
+        for original in sorted(root_values, key=len, reverse=True):
+            value = value.replace(original, "<SOURCE>")
+        for original in sorted(build_values, key=len, reverse=True):
+            value = value.replace(original, "<BUILD>")
+        return value
+
+    selected_arguments = preprocess_arguments if prepared["backend"] == "tree-sitter" else arguments
+    scope_files = prepared.get("scope_files")
+    include_dirs = {Path(prepared["root"]), Path(prepared["build_root"])}
+    for value in prepared.get("include_dirs", []):
+        path = Path(value)
+        include_dirs.add(path if path.is_absolute() else Path(prepared["root"]) / path)
+    for index, argument in enumerate(selected_arguments):
+        if argument in {"-I", "-isystem", "-iframework", "-iquote"} and index + 1 < len(selected_arguments):
+            include_dirs.add(Path(selected_arguments[index + 1]))
+        elif argument.startswith("-I") and len(argument) > 2:
+            include_dirs.add(Path(argument[2:]))
+    include_dirs = {path.resolve() for path in include_dirs}
+    local_roots = [Path(value).resolve() for value in root_values | build_values]
+
+    def fingerprint(path, seen):
+        path = path.resolve()
+        if not any(path.is_relative_to(root) for root in local_roots) or path in seen:
+            return
+        seen.add(path)
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return
+        for original in sorted(root_values, key=len, reverse=True):
+            data = data.replace(original.encode(), b"<SOURCE>")
+        for original in sorted(build_values, key=len, reverse=True):
+            data = data.replace(original.encode(), b"<BUILD>")
+        digest.update(normalize_text(str(path)).encode())
+        digest.update(b"\0")
+        digest.update(data)
+        digest.update(b"\0")
+        for _, name in analyze_files.read_includes(path):
+            name = name.replace("\\", "/")
+            candidates = [path.parent / name]
+            candidates.extend(directory / name for directory in include_dirs)
+            for candidate in candidates:
+                candidate = candidate.resolve()
+                if candidate.is_file() and any(candidate.is_relative_to(root) for root in local_roots):
+                    fingerprint(candidate, seen)
+                    break
+
+    digest = hashlib.sha256()
+    fingerprint(Path(source), set())
+    return (
+        prepared["backend"],
+        digest.hexdigest(),
+        normalize_text(str(Path(source).resolve())),
+        normalize_text(str(Path(directory).resolve())),
+        tuple(normalize_text(argument) for argument in selected_arguments),
+        compiler,
+        None if scope_files is None else tuple(sorted(scope_files)),
+    )
+
+
 def analyze_missing(missing, repo, code_stats, libclang, work_root, jobs, skip_errors, rows, target, backend):
     completed = 0
     if jobs == 1:
         load_analyzers(code_stats)
+        parse_cache = {}
         for commit in missing:
             try:
                 prepared = prepare_commit(repo, commit, work_root, code_stats, target, backend)
-                results = [
-                    parse_worker(prepared)(parse_job(code_stats, libclang, prepared, item))
-                    for item in prepared["entries"]
-                ]
+                results = []
+                for item in prepared["entries"]:
+                    key = parse_cache_key(prepared, item) if backend == "tree-sitter" else None
+                    if key is not None and key in parse_cache:
+                        results.append(parse_cache[key])
+                        continue
+                    result = parse_worker(prepared)(parse_job(code_stats, libclang, prepared, item))
+                    if key is not None:
+                        parse_cache[key] = result
+                    results.append(result)
                 row = finalize_commit(prepared, results)
             except Exception as error:
                 if not skip_errors:
@@ -858,6 +940,13 @@ def run_target(args, target, repo, code_stats, output_dir, head_commit, commits)
         return 2
     write_csv(csv_path, list(rows.values()))
     legacy_plot.unlink(missing_ok=True)
+    for stale_plot in (
+        output_dir / f"{prefix}-file.png",
+        output_dir / f"{prefix}-function.png",
+        output_dir / f"{prefix}-file-normalized.png",
+        output_dir / f"{prefix}-function-normalized.png",
+    ):
+        stale_plot.unlink(missing_ok=True)
     plot_generated = generate_plot(csv_path, plot_paths, target)
     plot_description = ", ".join(str(path) for path in plot_paths.values()) if plot_generated else "plots (gnuplot unavailable)"
     print(f"Wrote {csv_path} and {plot_description}")
